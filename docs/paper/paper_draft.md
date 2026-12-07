@@ -25,8 +25,9 @@ Findings:
    ran on IBM's ibm_fez (Heron r2) with no loss of yield, which we re-derive exactly from IBM's raw counts.
 3. **Noise-aware training is not what makes the solver robust.** On clustered CVRP50/100, where an exploratory scan
    predicted noise sensitivity, every arm degrades by less than 0.12% under the device model, including the one trained
-   without noise. Diffusion training gives no pre-registered benefit over shot-noise or no noise training (test 23).
-   On CVRP100 it costs yield: it is 0.65% worse than no noise training.
+   without noise. Diffusion training gives no pre-registered benefit over shot-noise or no noise training (test 23,
+   run twice). Its effect on CVRP100 yield is not even stable in sign: 0.65% worse than no noise training in the
+   first run, 1.1% better in the rebuilt rerun, with neither meeting the seed-consistency criterion.
 4. **Model uncertainty does not route test-time compute.** Neither MVE nor POMO-spread uncertainty identifies the
    instances that benefit from extra augmentation passes; uniform allocation dominates.
 
@@ -78,16 +79,19 @@ family, with a seed-consistency requirement. Every test's pre-registration was w
 | 8 | graph circuit, hard bottleneck | matched MLP | −1.8% (0/5 seeds) |
 | 9 | noise-aware graph circuits | noise-injected MLPs | −0.3 to −0.5% |
 | 13 | graph circuit, CVRP50 / TSP20 | matched MLP | −0.62% / −0.14% |
-| **22** | **M9 (decoder edge prior)** | **M9 classical twin** | **−0.50% (p < 1e-11, 0/5 seeds)** |
+| **22** | **M9 (decoder edge prior)** | **M9 classical twin** | **−0.50% / −0.75% (run 1 / rerun; 0/5 seeds both)** |
 
-M9 is also 0.47% worse than a classical POMO trained with the same recipe. The entangled circuit was significantly
+M9 is also worse than a classical POMO trained with the same recipe (−0.47% in run 1; −0.62% greedy and −0.28% ×8,
+p < 1e-18, 0/5 seeds in the rerun). The entangled circuit was significantly
 worse than its exact product-state ablation in tests 3 and 8. Diagnosis (test 8): quantum blocks carry *more*
 information about the node state (ridge R² 0.43-0.50 against 0.12-0.38) and show no barren plateau, but train less
 stably (2× validation volatility, 3× seed spread).
 
 **A reproducibility note.** The first run of test 22 omitted the 30× learning rate on circuit angles used in all
 earlier tests, so the circuit did not train. This is documented as protocol correction 22b. The corrected circuit
-trains (angle spread 0.10 → 0.33-0.49) and improves M9 from 5.75% to 5.61%, but does not change the conclusion.
+trains (angle spread 0.10 → 0.33-0.49) and improved M9 from 5.75% to 5.61% in run 1, but does not change the
+conclusion. In the rebuilt rerun the 30× rate did not help (5.76% with it, 5.70% without), so this improvement did not
+replicate.
 
 ### 4.2 Noise robustness and hardware (tests 4-7c, 15, 22)
 * Noise-aware training reduced shot-noise degradation of entangled circuits, replicated on two seed sets and on TSP20,
@@ -100,30 +104,39 @@ trains (angle spread 0.10 → 0.33-0.49) and improves M9 from 5.75% to 5.61%, bu
   - the calibrated simulation predicted 6.29%;
   - 92-94% of the ideal circuit signal was retained (correlation 0.99 with ideal expectations);
   - a fitted device model has damping 0.82-0.95 per observable group and 3.9× excess variance.
-* M9 (test 22): degradation under the ibm_fez-fitted device model is −0.001%, and at 16 shots +0.06%.
+* M9 (test 22): degradation under the ibm_fez-fitted device model is −0.001% (rerun −0.03%), and at 16 shots +0.06%
+  (rerun −0.004%).
   [T25: M9 on ibm_fez.]
 
 ### 4.3 Where noise matters (exploratory scan; test 23)
 An exploratory scan found that noise sensitivity grows with graph size and clustering: 16-shot degradation went from
 +0.5% at N = 20 to +2.7% at N = 200 on clustered instances. Test 23 trained M9 with diffusion noise (M9), Gaussian
 shot noise (M9s) or no noise (M9n) on clustered CVRP50. It evaluated them on clustered CVRP50 (200 instances) and
-CVRP100 (100 instances), with 3 seeds per arm.
+CVRP100 (100 instances), with 3 seeds per arm. The test was run twice: the original run, and a rerun after the code was
+rebuilt from the project record (Section 6) with the same protocol and datasets regenerated from the same seeds.
 
-| arm | CVRP50c clean / device gap | CVRP100c clean / device gap | 16-shot degr. 50c / 100c | device degr. 50c / 100c |
-|---|---|---|---|---|
-| M9 (diffusion) | 14.29 / 14.26 | 21.56 / 21.51 | +0.11 / +0.52 | −0.02 / −0.03 |
-| M9s (shots) | 14.10 / 14.09 | 20.77 / 20.61 | +0.24 / +0.52 | −0.00 / −0.11 |
-| M9n (none) | 14.21 / 14.28 | 20.95 / 20.95 | +0.38 / +0.61 | +0.07 / +0.08 |
+| arm | run | CVRP50c clean / device gap | CVRP100c clean / device gap | 16-shot degr. 50c / 100c | device degr. 50c / 100c |
+|---|---|---|---|---|---|
+| M9 (diffusion) | 1 | 14.29 / 14.26 | 21.56 / 21.51 | +0.11 / +0.52 | −0.02 / −0.03 |
+| | rerun | 13.32 / 13.42 | 18.85 / 18.91 | +0.26 / +0.36 | +0.09 / +0.06 |
+| M9s (shots) | 1 | 14.10 / 14.09 | 20.77 / 20.61 | +0.24 / +0.52 | −0.00 / −0.11 |
+| | rerun | 13.76 / 13.72 | 20.65 / 20.59 | +0.25 / +0.87 | −0.02 / −0.02 |
+| M9n (none) | 1 | 14.21 / 14.28 | 20.95 / 20.95 | +0.38 / +0.61 | +0.07 / +0.08 |
+| | rerun | 13.69 / 13.66 | 20.79 / 20.81 | +0.14 / +0.69 | −0.01 / +0.03 |
 
-* **H23a/b (less device-model degradation than M9n / M9s): not met.** The differences are 0.1% or less (Holm p ≥ 0.48).
-* **H23c (better yield under the device model than M9n): not met.** On CVRP100, M9 is 0.65% *worse* (p = 0.041,
-  1/3 seeds).
-* The only signal is exploratory: diffusion training reduced 16-shot degradation on CVRP50 relative to M9n by 0.27%
-  (p = 0.001, 3/3 seeds). It did not do so on CVRP100.
+* **H23a/b (less device-model degradation than M9n / M9s): not met in either run.** Differences are 0.11% or less
+  (Holm p ≥ 0.37).
+* **H23c (better yield under the device model than M9n): not met in either run.** On CVRP100, M9 was 0.65% *worse* in
+  run 1 (p = 0.041, 1/3 seeds) and 1.1% *better* in the rerun (p = 0.013, 2/3 seeds). The sign flips between runs, so
+  three seeds cannot resolve this effect.
+* Exploratory 16-shot signals did not replicate. Run 1: diffusion training reduced 16-shot degradation on CVRP50
+  relative to M9n by 0.27% (p = 0.001, 3/3 seeds), but not on CVRP100. Rerun: no effect on CVRP50 (−0.11%), while on
+  CVRP100 M9 was less degraded than M9s by 0.51% (p = 0.009, 3/3 seeds) and than M9n by 0.33% (p = 0.22).
 * Interpretation: the norm-matched residual already bounds the noise channel's effect on routing, even without noise
-  training. The ibm_fez device model is mild at 1024 shots. Training-time noise is therefore unnecessary for the
-  robustness we measured at N = 50-100, and can cost clean yield. The larger 16-shot degradation predicted for
-  N = 200 remains untested under the pre-registered protocol.
+  training. Every arm in both runs degrades by at most 0.11% under the ibm_fez device model at 1024 shots.
+  Training-time noise is unnecessary for the robustness we measured at N = 50-100, and its effect on yield is within
+  seed variance. The larger 16-shot degradation predicted for N = 200 remains untested under the pre-registered
+  protocol.
 
 ### 4.4 Noise-encoding refinements saturate at small scale (tests 16-19)
 * At CVRP20, node-level adaptive shot allocation was no better than uniform. Even an oracle allocation was not, and
@@ -134,7 +147,8 @@ CVRP100 (100 instances), with 3 seeds per arm.
 
 ### 4.5 Uncertainty-routed test-time compute (test 24)
 At an average of 2-4 of the 8 augmentation passes, uniform allocation beats every uncertainty-guided two-level
-allocation: by 0.9-1.3 pp for POMO-spread and 0.8-1.1 pp for MVE. POMO spread is even worse than random. Augmentation
+allocation: by 0.9-1.3 pp for POMO-spread and 0.8-1.1 pp for MVE in run 1, and by 1.0-1.4 pp and 0.9-1.2 pp in the
+rerun (0/5 seeds favour guidance at any budget, for M9 and M0+ alike). POMO spread is even worse than random. Augmentation
 gains are diminishing and broadly spread, so concentrating passes does not pay, and neither uncertainty signal
 predicts which instances benefit.
 
@@ -162,6 +176,10 @@ architecture trained the same way closes most of the gap.
 * Most tests use CPU-scale budgets (5-7% greedy gaps). Full-budget GPU confirmations are provided as scripts
   (`scripts/run_gpu_m9.py`) and pending.
 * Hardware runs are small: 15 model-instance pairs per run.
+* The code for tests 22-25 was lost in a second container reset and rebuilt from the session record; the rebuilt
+  simulator matches Qiskit's Statevector to machine precision. Tests 22-24 were rerun on the rebuilt code (rerun
+  numbers in `docs/results/m9_test2{2,3,4}/RESULTS.md`, originals in `RESULTS_original_run.md`). All pre-registered
+  verdicts replicated; two secondary findings did not (Sections 4.1, 4.3).
 * Results of tests 1-21 are restated from the project record after a data loss. Their per-seed files are not in this
   repository, except the recovered hardware and test-17 files.
 

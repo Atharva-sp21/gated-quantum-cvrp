@@ -20,6 +20,12 @@
    `configs/M9.yaml`, `tests/test_m9.py`, the test 24/25 and GPU scripts, the datasets and references. Tests 22-24
    were then rerun on the rebuilt code (`bash scripts/run_cpu_tier.sh`).
 
+   **Rerun outcome (7 Dec 2026):** every pre-registered verdict replicated (H22a not met, H22b not declared,
+   H23a-c not met, H24a/b not met). Not replicated: the 30x angle learning rate improving M9 (5.76% with vs 5.70%
+   without in the rerun), and the sign of the test 23 CVRP100 yield effect (M9 vs M9n: -0.65% run 1, +1.1% rerun,
+   neither seed-consistent). Shipped models: `checkpoints/qncobench/m9{,c}_cvrp20_seed{0,1,2}.pt` (rerun, optimizer
+   state removed; see `MANIFEST_m9.json`).
+
 ## Mistakes not to repeat
 1. **Unpushed work is not saved work.** Push after every result; if pushing is blocked, put a zip in Google Drive
    (chat attachments did not survive).

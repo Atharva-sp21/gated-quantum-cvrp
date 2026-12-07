@@ -1,0 +1,116 @@
+{
+ "m9_cvrp20_seed0.pt": {
+  "source": "test 22 rerun (rebuilt code, CPU tier)",
+  "arm": "M9",
+  "seed": 0,
+  "keys": [
+   "best_validation",
+   "config",
+   "critic",
+   "epoch",
+   "model",
+   "reference_hash",
+   "rng",
+   "scaler",
+   "training_seconds",
+   "validation_fingerprint"
+  ],
+  "sha256": "6f22f88875e00bb394cfc3fc2fd6ae187b6921579c0b33e96f939343700ec4db",
+  "bytes": 1075271
+ },
+ "m9_cvrp20_seed1.pt": {
+  "source": "test 22 rerun (rebuilt code, CPU tier)",
+  "arm": "M9",
+  "seed": 1,
+  "keys": [
+   "best_validation",
+   "config",
+   "critic",
+   "epoch",
+   "model",
+   "reference_hash",
+   "rng",
+   "scaler",
+   "training_seconds",
+   "validation_fingerprint"
+  ],
+  "sha256": "31ad86c2b6e6e937eb37d9e5c85b8430b7079acd61c6ed2a6b8ba394aaaf00ff",
+  "bytes": 1075335
+ },
+ "m9_cvrp20_seed2.pt": {
+  "source": "test 22 rerun (rebuilt code, CPU tier)",
+  "arm": "M9",
+  "seed": 2,
+  "keys": [
+   "best_validation",
+   "config",
+   "critic",
+   "epoch",
+   "model",
+   "reference_hash",
+   "rng",
+   "scaler",
+   "training_seconds",
+   "validation_fingerprint"
+  ],
+  "sha256": "aa2258c826686402bac0591b5d7f8ffcecacd5ee729525656ed6cebcaa6a8d98",
+  "bytes": 1075271
+ },
+ "m9c_cvrp20_seed0.pt": {
+  "source": "test 22 rerun (rebuilt code, CPU tier)",
+  "arm": "M9C",
+  "seed": 0,
+  "keys": [
+   "best_validation",
+   "config",
+   "critic",
+   "epoch",
+   "model",
+   "reference_hash",
+   "rng",
+   "scaler",
+   "training_seconds",
+   "validation_fingerprint"
+  ],
+  "sha256": "64824e89bbc9a755e54e0fc59d7eabc9f1cd64cc5d74650697fc419038c3d89a",
+  "bytes": 1060945
+ },
+ "m9c_cvrp20_seed1.pt": {
+  "source": "test 22 rerun (rebuilt code, CPU tier)",
+  "arm": "M9C",
+  "seed": 1,
+  "keys": [
+   "best_validation",
+   "config",
+   "critic",
+   "epoch",
+   "model",
+   "reference_hash",
+   "rng",
+   "scaler",
+   "training_seconds",
+   "validation_fingerprint"
+  ],
+  "sha256": "719bfda2d40527bc859443dff88b0fe01d490f615bd280257cb2a9cfe8a9ccbd",
+  "bytes": 1061009
+ },
+ "m9c_cvrp20_seed2.pt": {
+  "source": "test 22 rerun (rebuilt code, CPU tier)",
+  "arm": "M9C",
+  "seed": 2,
+  "keys": [
+   "best_validation",
+   "config",
+   "critic",
+   "epoch",
+   "model",
+   "reference_hash",
+   "rng",
+   "scaler",
+   "training_seconds",
+   "validation_fingerprint"
+  ],
+  "sha256": "a09d186b758437c01c92f4121edb20b18cafeb79e86fe543d910a441f1cff5e5",
+  "bytes": 1061009
+ }
+}
