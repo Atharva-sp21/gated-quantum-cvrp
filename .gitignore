@@ -3,7 +3,10 @@ __pycache__/
 .pytest_cache/
 .venv/
 runs/
-datasets/
+datasets/*
+!datasets/*.npz
+!datasets/manifest.json
+!datasets/bench/
 reports/
 *.egg-info/
 .DS_Store
