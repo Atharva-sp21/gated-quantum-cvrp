@@ -1,0 +1,24 @@
+name: M9
+description: >-
+  Graph quantum layer (one qubit per node, CVRP Ising couplings on a hardware line) on an MVE latent, norm-matched
+  non-collapsing residual, uncertainty-gated decoder edge prior, diffusion noise-aware training, MVE-advantage RL
+model:
+  backend: quantum
+  latent_graph: true
+  graph_k: 7
+  graph_couplings: line
+  n_qubits: 8
+  depth: 3
+  mve_latent: true
+  recon_loss: true
+  latent_residual: normalized
+  alpha_init: 0.35
+  alpha_min: 0.2
+  alpha_max: 1.0
+  skip_dropout: 0.1
+  decoder_edge_prior: true
+  noise_model: diffusion
+training:
+  advantage: mve
+  augmentation: true
+  quantum_lr_mult: 30.0

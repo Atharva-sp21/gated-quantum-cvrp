@@ -67,7 +67,7 @@ class Decoder(nn.Module):
         return (self.key(h).reshape(b, n, self.heads, self.dim).transpose(1, 2),
                 self.value(h).reshape(b, n, self.heads, self.dim).transpose(1, 2), self.logit_key(h))
 
-    def forward(self, h, global_h, env, cache, temperature=1.):
+    def forward(self, h, global_h, env, cache, temperature=1., prior=None):
         if temperature <= 0:
             raise ValueError("temperature must be positive")
         b, p = env.current.shape
@@ -81,6 +81,8 @@ class Decoder(nn.Module):
         glimpse = (logits.float().softmax(-1).to(v.dtype) @ v).transpose(1, 2).reshape(b, p, -1)
         query = self.combine(glimpse)
         scores = 10 * torch.tanh((query @ logit_k.transpose(1, 2)) / math.sqrt(h.shape[-1]))
+        if prior is not None:
+            scores = scores + prior[env.batch, env.current]           # edge prior row of the current node
         return (scores.float() / temperature).masked_fill(mask, -torch.inf)
 
 
@@ -102,6 +104,21 @@ class Policy(nn.Module):
         if cfg["quantum_edge_scoring"]:
             from models.edge import QuantumEdgeScoring
             self.edge = QuantumEdgeScoring(cfg)
+        self.edge_prior = None
+        if cfg["decoder_edge_prior"]:
+            from models.edge_prior import EdgePrior
+            self.edge_prior = EdgePrior(cfg["edge_prior_scale_init"])
+
+    def _training_noise(self):
+        """Noise-aware training: with probability noise_prob, a random noise level for the graph layer's readout."""
+        c = self.cfg
+        if not self.training or c["noise_model"] == "none" or float(torch.rand(())) >= c["noise_prob"]:
+            return None
+        if c["noise_model"] == "diffusion":
+            lo, hi = math.log(c["diffusion_beta_min"]), math.log(c["diffusion_beta_max"])
+            return dict(diffusion=math.exp(lo + (hi - lo) * float(torch.rand(()))))
+        shots = int(torch.randint(c["train_shots_min"], c["train_shots_max"] + 1, ()))
+        return dict(shots=shots, shot_method="gaussian")
 
     def encode(self, instances, latent_eps=None, sample_latent=None, noise=None):
         features = torch.cat([instances.coords[:, 1:], instances.demands[:, 1:, None]], -1)
@@ -109,12 +126,17 @@ class Policy(nn.Module):
         distance = instances.distances
         allowed = knn_mask(distance) if self.cfg["knn"] else None
         aux, edge_bias = {}, None
+        if noise is None:
+            noise = self._training_noise()
         for i, layer in enumerate(self.layers, 1):
             x = layer(x, distance, allowed, edge_bias)
             if self.latent is not None and i == self.cfg["q_layer"]:
-                x, aux = self.latent(x, eps=latent_eps, sample=sample_latent, noise=noise)
+                x, aux = self.latent(x, eps=latent_eps, sample=sample_latent, noise=noise,
+                                     graph=(distance, instances.demands) if self.cfg["latent_graph"] else None)
                 if self.edge is not None:
                     edge_bias = self.edge(aux["z"], distance)
+        if self.edge_prior is not None and "edge_q" in aux and not (noise or {}).get("prior_off"):
+            aux["prior"], aux["edge_gate"] = self.edge_prior(aux["edge_q"].to(x.dtype), aux["nbr_idx"], x.shape[1])
         customers = x[:, 1:]
         global_h = torch.cat([customers.mean(1), customers.amax(1)], -1)
         diff = self.difficulty(global_h.detach() if self.cfg["difficulty_detach"] else global_h)
@@ -136,7 +158,7 @@ class Policy(nn.Module):
             active = ~env.done
             currents.append(env.current.clone())
             loads.append(env.load.clone())
-            scores = self.decoder(h, global_h, env, cache, temperature)
+            scores = self.decoder(h, global_h, env, cache, temperature, prior=aux.get("prior"))
             logp = scores.log_softmax(-1)
             probs = logp.exp()
             if actions is not None:

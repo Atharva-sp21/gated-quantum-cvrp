@@ -42,6 +42,21 @@ def collapse_report(metrics, model_cfg, path):
     Path(path).write_text(text)
 
 
+def make_optimizer(modules, t):
+    """Adam; circuit rotation angles (scope "angles") or all circuit parameters (scope "circuit") get lr x
+    quantum_lr_mult. Trigonometric circuit parameters receive gradients orders of magnitude smaller than the classical
+    weights, so at the shared rate they barely move (protocol correction 22b)."""
+    key = ".circuit.angles" if t["quantum_lr_scope"] == "angles" else ".circuit."
+    fast, rest = [], []
+    for name, p in modules.named_parameters():
+        if p.requires_grad:
+            (fast if key in name and t["quantum_lr_mult"] != 1 else rest).append(p)
+    groups = [dict(params=rest, lr=t["lr"])]
+    if fast:
+        groups.append(dict(params=fast, lr=t["lr"] * t["quantum_lr_mult"]))
+    return torch.optim.Adam(groups, lr=t["lr"])
+
+
 def train(cfg, resume=None, dry_run=False):
     seed_all(cfg["seed"], cfg["training"]["deterministic"])
     device = torch.device(cfg["device"])
@@ -60,11 +75,12 @@ def train(cfg, resume=None, dry_run=False):
     counts = parameter_counts(modules)
     print(json.dumps(dict(parameter_counts=counts, runtime=runtime_metadata()), indent=2))
     amp = bool(t["amp"] and device.type == "cuda")
-    optimizer = torch.optim.Adam((p for p in modules.parameters() if p.requires_grad), lr=t["lr"])
+    optimizer = make_optimizer(modules, t)
     scheduler = torch.optim.lr_scheduler.ExponentialLR(optimizer, gamma=t["lr_decay"])
     scaler = torch.amp.GradScaler("cuda", enabled=amp)
     if dry_run:
-        inst = generate(min(batch_size, 2), cfg["customers"], generator, capacity=cfg["capacity"]).to(device)
+        inst = generate(min(batch_size, 2), cfg["customers"], generator, capacity=cfg["capacity"],
+                        distribution=cfg["distribution"]).to(device)
         with torch.autocast(device_type=device.type, enabled=amp):
             result = model(inst)
             loss, terms = reinforce_loss(result, cfg, epoch=t["difficulty_warmup"], progress=1.)
@@ -131,7 +147,8 @@ def train(cfg, resume=None, dry_run=False):
                 if t["time_budget_seconds"] is not None and elapsed >= t["time_budget_seconds"]:
                     stop = True
                     break
-                inst = generate(batch_size, cfg["customers"], generator, capacity=cfg["capacity"]).to(device)
+                inst = generate(batch_size, cfg["customers"], generator, capacity=cfg["capacity"],
+                                distribution=cfg["distribution"]).to(device)
                 if t["augmentation"]:
                     # One random symmetry per batch; batch size and compute remain unchanged.
                     idx = torch.randint(8, (), generator=generator).item()

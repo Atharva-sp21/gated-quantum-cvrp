@@ -1,0 +1,8 @@
+{
+  "backend": "ibm_fez",
+  "processor": "IBM Heron r2",
+  "damping": {"Z": 0.9483, "ZZ": 0.9393, "X": 0.9021, "XX": 0.8193},
+  "excess_variance": 3.9008,
+  "model": "o_device = damping[group] * o_ideal + N(0, excess_variance * (1 - o^2) / shots)",
+  "provenance": "Fitted from the raw counts of test 15 on ibm_fez (29 Oct 2026; jobs dbhg95sdgr2s73ctfsug, dbhgc1gte5oc738k57k0, dbhgg59q260s73bv8q40) against ideal expectations of the 42-gate line circuit. Values restored from the project record after the 7 Nov 2026 workspace loss."
+}

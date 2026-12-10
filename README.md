@@ -4,6 +4,21 @@ A complete PyTorch research pipeline for POMO multi-start CVRP, a gated latent b
 
 Includes M0–M3, 36 ablation presets, REINFORCE and PPO, a differentiable complex64 simulator, fixed validation/test data, reference caching, CVRPLIB evaluation, uncertainty/calibration, robustness, trainability analysis, paired statistics, and CSV/LaTeX/figure generation. See `ASSUMPTIONS.md` for methodological choices and limits, and `BUILD_REPORT.md` for checks actually run.
 
+## M9 study: graph quantum layer, noise encoding, hardware (tests 22-25)
+
+The research findings, pre-registrations and results live in `docs/`: the paper draft is
+`docs/paper/paper_draft.md` (short version with placeholders: `docs/paper/paper_short.md`), the project status `docs/STATUS_AND_PLAN.md`, and each test's pre-registration and
+results `docs/results/m9_test2*/`.
+
+* **M9** (`configs/M9.yaml`): the graph quantum layer (`quantum/graph_circuit.py`, one qubit per node, CVRP Ising
+  couplings on a hardware line), an MVE latent, a norm-matched residual, an uncertainty-gated decoder edge prior
+  (`models/edge_prior.py`) and diffusion noise-aware training. The classical twin is `model.backend=classical_bottleneck`.
+* **CPU tier** (all training of tests 22-24, then the analyses): `bash scripts/run_cpu_tier.sh`.
+* **Full-budget GPU tier**: `python scripts/run_gpu_m9.py`.
+* **IBM hardware** (test 25): `python scripts/run_ibm_m9.py --backend FakeFez --yes` (dry run), then
+  `python scripts/run_ibm_m9.py --backend ibm_fez` with `QISKIT_IBM_TOKEN` and `QISKIT_IBM_INSTANCE` set.
+* Benchmark sets with HGS references: `datasets/bench/` (rebuild with `python datasets/bench/make.py`).
+
 ## GPU setup
 
 Use Python 3.12 for the verified dependency set; the core supports Python 3.10+. Run commands from this repository directory. Choose the PyTorch wheel for your GPU driver using the [official installation instructions](https://pytorch.org/get-started/previous-versions/). For a compatible NVIDIA driver and CUDA 12.8 wheel:
