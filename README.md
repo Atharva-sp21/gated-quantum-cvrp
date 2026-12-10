@@ -7,7 +7,7 @@ Includes M0–M3, 36 ablation presets, REINFORCE and PPO, a differentiable compl
 ## M9 study: graph quantum layer, noise encoding, hardware (tests 22-25)
 
 The research findings, pre-registrations and results live in `docs/`: the paper draft is
-`docs/paper/paper_draft.md`, the project status `docs/STATUS_AND_PLAN.md`, and each test's pre-registration and
+`docs/paper/paper_draft.md` (short version with placeholders: `docs/paper/paper_short.md`), the project status `docs/STATUS_AND_PLAN.md`, and each test's pre-registration and
 results `docs/results/m9_test2*/`.
 
 * **M9** (`configs/M9.yaml`): the graph quantum layer (`quantum/graph_circuit.py`, one qubit per node, CVRP Ising
