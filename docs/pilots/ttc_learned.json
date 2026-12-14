@@ -1,0 +1,37 @@
+{
+ "2": {
+  "uniform": 3.4721768290506194,
+  "learned": 3.6474063381251325,
+  "learned_budget": 2.0,
+  "oracle": 2.6962599824278835,
+  "learned_equals_uniform_at": 2
+ },
+ "3": {
+  "uniform": 3.0136867820142044,
+  "learned": 3.1514624523913968,
+  "learned_budget": 2.994,
+  "oracle": 2.1739479199833727,
+  "learned_equals_uniform_at": 3
+ },
+ "4": {
+  "uniform": 2.6612201390295542,
+  "learned": 2.8190222611338585,
+  "learned_budget": 4.0,
+  "oracle": 1.9525689474043473,
+  "learned_equals_uniform_at": 4
+ },
+ "6": {
+  "uniform": 2.232090949950275,
+  "learned": 2.3164933441536197,
+  "learned_budget": 5.992,
+  "oracle": 1.8200059264095565,
+  "learned_equals_uniform_at": 6
+ },
+ "8": {
+  "uniform": 1.998463003361879,
+  "learned": 2.130976282925381,
+  "learned_budget": 7.996,
+  "oracle": 1.818837681246532,
+  "learned_equals_uniform_at": 7
+ }
+}

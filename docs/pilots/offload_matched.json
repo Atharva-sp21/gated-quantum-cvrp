@@ -1,0 +1,62 @@
+{
+ "normres+NAT scale=0.5": {
+  "clean": 98.09,
+  "s03": 97.49,
+  "s05": 95.8,
+  "knock": 93.7
+ },
+ "normres+NAT scale=1": {
+  "clean": 97.53,
+  "s03": 96.41,
+  "s05": 93.18,
+  "knock": 61.56
+ },
+ "normres+NAT scale=2": {
+  "clean": 97.58,
+  "s03": 96.67,
+  "s05": 92.53,
+  "knock": 31.18
+ },
+ "normres+NAT scale=4": {
+  "clean": 97.53,
+  "s03": 96.48,
+  "s05": 92.0,
+  "knock": 20.76
+ },
+ "normres+NAT scale=8": {
+  "clean": 97.93,
+  "s03": 96.71,
+  "s05": 92.27,
+  "knock": 14.91
+ },
+ "residual+NAT scale=1": {
+  "clean": 97.23,
+  "s03": 95.53,
+  "s05": 90.69,
+  "knock": 60.15
+ },
+ "residual+NAT scale=0.5": {
+  "clean": 97.18,
+  "s03": 95.37,
+  "s05": 89.55,
+  "knock": 38.54
+ },
+ "residual+NAT scale=0.25": {
+  "clean": 96.42,
+  "s03": 95.02,
+  "s05": 89.88,
+  "knock": 25.79
+ },
+ "residual+NAT scale=0.1": {
+  "clean": 96.68,
+  "s03": 94.95,
+  "s05": 89.62,
+  "knock": 12.49
+ },
+ "residual+NAT scale=0.0": {
+  "clean": 97.03,
+  "s03": 95.56,
+  "s05": 90.44,
+  "knock": 10.58
+ }
+}
