@@ -1,0 +1,479 @@
+\documentclass[11pt]{article}
+
+\usepackage[margin=1in]{geometry}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage{microtype}
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs}
+\usepackage{multirow}
+\usepackage{graphicx}
+\usepackage{xcolor}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning,fit,calc}
+\usepackage{pgfplots}
+\pgfplotsset{compat=1.18}
+\usepgfplotslibrary{groupplots}
+\usepackage[numbers,sort&compress]{natbib}
+\usepackage[colorlinks=true,linkcolor=blue!50!black,citecolor=blue!50!black,urlcolor=blue!50!black]{hyperref}
+\usepackage[capitalise,noabbrev]{cleveref}
+\usepackage{caption}
+\captionsetup{font=small,labelfont=bf}
+
+% ---------------------------------------------------------------------------
+% Set these before posting.
+\newcommand{\paperauthors}{[Author names]}
+\newcommand{\paperaffil}{[Affiliations]}
+\newcommand{\repourl}{\texttt{[repository URL]}}
+% ---------------------------------------------------------------------------
+
+\newcommand{\Mnine}{M9}
+\newcommand{\MnineC}{M9C}
+\newcommand{\Mzero}{M0+}
+\newcommand{\pp}{\,pp}
+
+\title{When Does a Quantum Layer Help a Neural Routing Solver?\\[0.3em]
+\large A Pre-Registered Study of Graph-Structured Quantum Layers,\\ Device Noise and Hardware Deployment for the CVRP}
+\author{\paperauthors\\ \small\paperaffil}
+\date{December 2026}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+Parameterised quantum circuits are increasingly inserted into neural solvers for vehicle routing, with reported gains
+in solution cost and parameter count. Such claims are rarely tested against classical blocks with the same interface,
+against exact removal of entanglement, or under the shot and device noise any quantum deployment incurs. We report a
+series of 25 pre-registered tests of hybrid quantum--classical POMO solvers for the capacitated vehicle routing problem
+(CVRP). Our final architecture, \Mnine{}, maps each customer and its seven nearest neighbours to qubits, entangles them
+with couplings derived from the instance's own distances and demands, and feeds the resulting two-point correlators to
+the decoder as an uncertainty-gated edge prior. Every test pairs the quantum arm with a classical twin of identical
+interface and an exact product-state ablation. Four findings emerge. (i)~No quantum layer beat its classical twin in
+any test, task or placement; \Mnine{} is 0.75\% worse than its twin and 0.62\% worse than plain POMO on CVRP20
+(0/5 seeds, $p<10^{-18}$), and switching its circuit off at test time slightly \emph{improves} it.
+(ii)~Robustness to noise is architectural: with a norm-matched residual, yield changes by less than 0.1\% under a device
+model fitted to IBM \texttt{ibm\_fez} counts, and an earlier 42-two-qubit-gate graph circuit ran on \texttt{ibm\_fez}
+with no loss of yield. (iii)~Noise-aware training adds nothing measurable on clustered CVRP50/100; its effect on yield
+changes sign between two complete runs. (iv)~Model uncertainty does not route test-time compute: uniform allocation of
+augmentation passes beats uncertainty-guided allocation by 0.8--1.4\% in cost at every budget. We release code,
+pre-registrations, datasets with HGS references, trained models and hardware scripts.
+\end{abstract}
+
+% ===========================================================================
+\section{Introduction}
+
+Neural construction heuristics trained with reinforcement learning, notably the attention model~\cite{kool2019attention}
+and POMO~\cite{kwon2020pomo}, reach within a few percent of state-of-the-art metaheuristics such as hybrid genetic
+search (HGS)~\cite{vidal2022hgs,wouda2024pyvrp} on small capacitated vehicle routing problems. A growing line of work
+replaces parts of these networks with parameterised quantum circuits~\cite{cerezo2021vqa}. Q-GAT~\cite{giang2025qgat},
+for example, substitutes quantum circuits for the multilayer perceptrons of a graph attention encoder and reports
+more than 50\% fewer parameters and about 5\% lower routing cost than a classical graph attention baseline.
+
+Claims of this kind are hard to interpret without three controls. First, a classical block with the same inputs,
+outputs and placement, since an improvement may come from the architectural change rather than from the circuit.
+Second, an exact ablation of entanglement, since a circuit whose qubits never interact is classically simulable at
+linear cost. Third, an evaluation under the finite-shot and device noise of real hardware~\cite{preskill2018nisq},
+since a model whose advantage disappears at a realistic shot budget offers no practical benefit. Benchmarking studies
+in quantum machine learning more broadly find that well-tuned classical baselines often match or beat quantum
+models~\cite{bowles2024benchmarking}.
+
+We ask when, if ever, a quantum layer improves a neural routing solver, and we answer under pre-registration: every
+hypothesis, arm and analysis was written down before the corresponding models were trained~\cite{nosek2018prereg}. Our
+contributions are:
+\begin{itemize}
+  \item A \textbf{graph-structured quantum layer} for routing in which qubits are customers and the entangling
+  Hamiltonian is built from the instance's distances and demands on a hardware-native line, verified exactly against
+  Qiskit~\cite{javadiabhari2024qiskit} (\cref{sec:method}).
+  \item \textbf{\Mnine{}}, a hybrid architecture that places the circuit's correlators where routing decisions are made,
+  as an uncertainty-gated prior on the decoder's next-node scores, with a norm-matched residual that bounds the effect
+  of circuit noise on the node embeddings.
+  \item An \textbf{evaluation protocol} combining interface-matched classical twins, exact product-state ablations,
+  test-time reliance knockouts, a device-noise model fitted to raw hardware counts, and real-hardware runs
+  (\cref{sec:protocol}).
+  \item \textbf{Results from 25 pre-registered tests}, including negative results and two secondary findings that did
+  not replicate, reported as such (\cref{sec:results}).
+\end{itemize}
+
+% ===========================================================================
+\section{Related work}
+
+\paragraph{Neural solvers for routing.} The attention model~\cite{kool2019attention} trains a transformer encoder and an
+autoregressive pointer decoder with REINFORCE~\cite{williams1992reinforce}. POMO~\cite{kwon2020pomo} adds multiple
+rollouts from different first nodes as a shared baseline and symmetry augmentation at inference, and is our classical
+backbone. HGS~\cite{vidal2022hgs}, in its PyVRP implementation~\cite{wouda2024pyvrp}, provides our reference solutions.
+
+\paragraph{Quantum layers for combinatorial optimisation.} Variational algorithms such as QAOA~\cite{farhi2014qaoa}
+encode problems as Ising Hamiltonians~\cite{lucas2014ising}. Hybrid neural solvers instead use circuits as learnable
+feature maps inside a classical network; Q-GAT~\cite{giang2025qgat} is a recent instance for the VRP. Our circuit
+borrows the Ising view for its couplings and the data re-uploading view~\cite{perezsalinas2020reuploading,schuld2021encoding}
+for its inputs.
+
+\paragraph{Benchmarking and trainability.} Bowles et al.~\cite{bowles2024benchmarking} show that quantum models
+frequently fail to beat simple classical baselines once hyperparameters are tuned fairly. Barren
+plateaus~\cite{mcclean2018barren} limit the trainability of deep or global circuits; our circuits are shallow and local,
+and we check gradients directly.
+
+% ===========================================================================
+\section{Method}\label{sec:method}
+
+\begin{figure}[t]
+\centering
+\begin{tikzpicture}[
+  blk/.style={draw, rounded corners=2pt, align=center, minimum height=1.0cm, minimum width=2.5cm, font=\small, fill=#1},
+  blk/.default=white,
+  arr/.style={-{Stealth[length=2mm]}, thick},
+  lab/.style={font=\scriptsize, align=center}]
+  \node[blk=gray!8]    (in)    at (0,0)     {CVRP instance\\ coords, demands};
+  \node[blk=gray!8]    (enc1)  at (3.4,0)   {Encoder\\ layers 1--3};
+  \node[blk=blue!8]    (mve)   at (6.8,0)   {MVE latent\\ 2 angles / node};
+  \node[blk=violet!12, minimum width=3.0cm] (q) at (10.6,0) {Graph quantum layer\\ 8 qubits, depth 3, 42 ZZ};
+  \node[blk=gray!8]    (out)   at (0,-2.3)  {Route};
+  \node[blk=gray!8]    (dec)   at (3.4,-2.3){POMO decoder};
+  \node[blk=gray!8]    (enc2)  at (6.8,-2.3){Encoder\\ layers 4--6};
+  \node[blk=blue!8, minimum width=3.0cm] (res) at (10.6,-2.3) {Norm-matched\\ residual};
+  \node[blk=orange!12, minimum width=3.0cm] (prior) at (6.8,-4.1) {Edge prior, gated by $1-c^2$};
+  \draw[arr] (in) -- (enc1);
+  \draw[arr] (enc1) -- (mve);
+  \draw[arr] (mve) -- (q);
+  \draw[arr] (q.south) -- node[lab, right] {$\langle Z\rangle,\langle X\rangle$} (res.north);
+  \draw[arr] (enc1.south) -- ++(0,-0.55) -| node[lab, pos=0.25, above] {skip $x$} ($(res.north west)+(0.35,0)$);
+  \draw[arr] (res) -- (enc2);
+  \draw[arr] (enc2) -- (dec);
+  \draw[arr] (dec) -- (out);
+  \draw[arr] (q.east) -- ++(0.35,0) |- node[lab, pos=0.25, right] {$\langle ZZ\rangle,\langle XX\rangle$} (prior.east);
+  \draw[arr] (prior.west) -| (dec.south);
+\end{tikzpicture}
+\caption{\Mnine{}. After the third encoder layer each node is compressed to two MVE angles, which drive an 8-qubit
+circuit over the node and its seven nearest neighbours. Single-qubit expectations return to the embedding through a
+norm-matched residual; centre--neighbour correlators become an uncertainty-gated prior on the decoder's next-node
+scores. The classical twin \MnineC{} replaces the circuit by an MLP with the same inputs and outputs.}
+\label{fig:arch}
+\end{figure}
+
+\subsection{Backbone and training}
+We use a POMO encoder--decoder~\cite{kwon2020pomo} with six attention layers, trained with
+REINFORCE~\cite{williams1992reinforce}. A critic predicts both the mean and the variance of each instance's tour cost
+(mean-variance estimation, MVE~\cite{nix1994mve}); we divide the POMO shared-baseline advantage by the predicted standard
+deviation and clip it, which down-weights instances whose cost is intrinsically noisy. Eight-fold coordinate symmetry
+augmentation is used in training and, for ``$\times 8$'' results, at inference.
+
+\subsection{Graph-structured quantum layer}
+For each customer $i$ we build an 8-qubit circuit over $i$ and its $k=7$ nearest neighbours. The latent block
+compresses each node embedding to two angles, a mean and a variance head in the MVE sense, and passes the mean as the
+data input. Each of three layers
+\begin{enumerate}
+  \item re-uploads~\cite{perezsalinas2020reuploading} each node's angles as $R_Y$ and $R_Z$ rotations with trainable scales;
+  \item applies a trainable single-qubit rotation per qubit;
+  \item evolves under a ZZ Hamiltonian on a line of qubits with the centre qubit in the middle,
+  \begin{equation}
+    H = \sum_{(u,v)\in E} J_{uv} Z_u Z_v, \qquad J_{uv} = \gamma_d\, e^{-d_{uv}/\tau} + \gamma_q\, q_u q_v ,
+  \end{equation}
+  where $d_{uv}$ is the Euclidean distance, $q_u$ the normalised demand, and $\gamma_d,\gamma_q,\tau$ are trained.
+\end{enumerate}
+A line coupling map needs no SWAP gates on heavy-hex hardware; with 7 edges per layer, 3 layers and 2 CNOTs per
+$e^{-iJZZ}$, the circuit has 42 two-qubit gates. The readout is 30 expectations: $\langle Z\rangle$ and $\langle X\rangle$
+on all 8 qubits, and $\langle Z_0Z_j\rangle$ and $\langle X_0X_j\rangle$ between the centre and each of the 7 neighbours.
+Our batched PyTorch statevector simulator matches Qiskit's \texttt{Statevector} to machine precision, which is checked
+in the unit tests.
+
+\subsection{Norm-matched residual}
+Let $x$ be a node embedding and $o$ the circuit's single-qubit readout. A linear decoder $\mathrm{dec}$ maps $o$ to the
+embedding dimension, and we add
+\begin{equation}
+  x' = x + \alpha \lVert x\rVert \frac{\mathrm{dec}(o)}{\lVert \mathrm{dec}(o)\rVert}, \qquad \alpha\in[0.2, 1],
+\end{equation}
+with $\alpha$ trained from $0.35$ and clipped. The update has a fixed relative size regardless of how noisy $o$ is, so
+shot or device noise can rotate the correction but cannot inflate it. Because $\alpha\geq 0.2$, the network cannot
+silently shrink the circuit's contribution to zero; in addition, skip dropout (rate 0.1) passes only the residual
+for a random tenth of training instances.
+
+\subsection{Uncertainty-gated edge prior}
+The centre--neighbour correlators $c_{ij}\in\{\langle Z_iZ_j\rangle,\langle X_iX_j\rangle\}$ are mapped by a small
+linear layer to a value $b_{ij}$. Its weight is a learned gate $g_{ij}=\sigma(w\,v_{ij}+b)$ of the readout variance
+$v_{ij}$, the mean of $1-c^2$ over the two correlators ($1-c^2$ is the single-shot variance of a $\pm1$ observable with
+mean $c$). With $w$ initialised to $-1$, correlators dominated by shot noise start with little influence. The gated
+values, times a learned scale, are symmetrised and added to the decoder's next-node logits.
+
+\subsection{Noise models}
+\emph{Shot noise}: each expectation $c$ is replaced by a sample mean of $S$ draws of a $\pm 1$ variable with mean $c$
+($S\in[16,1024]$). \emph{Diffusion noise}: inspired by the forward process of diffusion models~\cite{ho2020ddpm},
+$o \mapsto \sqrt{1-\beta}\,o + \sqrt{\beta}\,\varepsilon$ with $\beta$ log-uniform in $[10^{-4}, 0.35]$ and
+$\varepsilon\sim\mathcal{N}(0,I)$, which reproduces the damping-plus-Gaussian structure we measured on hardware.
+\emph{Device model}: fitted to raw counts from \texttt{ibm\_fez} (Heron r2), with per-observable-group damping
+$0.82$--$0.95$ and $3.9\times$ excess variance over ideal shot noise at 1024 shots. \Mnine{} trains with diffusion noise;
+all models are evaluated noiselessly, at 16 shots, and under the device model.
+
+% ===========================================================================
+\section{Experimental protocol}\label{sec:protocol}
+
+\paragraph{Data.} Uniform CVRP20 with 500 test instances, and clustered CVRP50 and CVRP100 with 200 and 100 test
+instances. References come from HGS in PyVRP~\cite{wouda2024pyvrp} at 0.5\,s per instance. We report the mean gap to the
+HGS cost in percent.
+
+\paragraph{Arms.} Each quantum arm is paired with:
+(a)~a \textbf{classical twin} \MnineC{}, identical to \Mnine{} except that an MLP with the same inputs and outputs
+replaces the circuit;
+(b)~an \textbf{exact product-state ablation} in which all couplings are zero (tests 1--13);
+(c)~\textbf{plain POMO} trained with the same recipe, MVE advantage and augmentation (\Mzero{});
+(d)~\textbf{\Mnine{}-lr1}, \Mnine{} without the $30\times$ learning rate on circuit angles.
+
+\paragraph{Reliance.} At test time we knock out the latent block (set its residual to zero, leaving the edge prior) or switch the edge prior
+off. A component the model relies on should cost yield when removed.
+
+\paragraph{Training budget.} Tests 22--24 use a CPU budget: embedding dimension 64, 4 heads, feed-forward width 128,
+batch 32, 50 steps per epoch, 40 epochs, five seeds (three for test 23). This budget gives greedy gaps of 5--6\% on
+CVRP20, against about 2--3\% for fully trained POMO; we discuss the consequence in \cref{sec:limits}.
+
+\paragraph{Statistics.} For each hypothesis we average per-instance relative costs over seeds and run a paired
+two-sided Wilcoxon signed-rank test~\cite{wilcoxon1945} with Holm correction~\cite{holm1979} within each family. A
+hypothesis is declared met only if the corrected test is significant at $0.05$ \emph{and} the effect has the hypothesised
+sign in every seed. Pre-registrations are in the repository (\texttt{docs/results/*/PREREGISTRATION.md}).
+
+% ===========================================================================
+\section{Results}\label{sec:results}
+
+\subsection{Quantum versus classical yield}
+
+\begin{table}[t]
+\centering
+\caption{Quantum minus classical, relative greedy cost on CVRP20 unless stated. Negative means the quantum arm is
+worse. Tests 1--13 are restated from the project record (\cref{sec:limits}).}
+\label{tab:history}
+\small
+\begin{tabular}{llll}
+\toprule
+Test & Quantum design & Control & Quantum $-$ classical \\
+\midrule
+1--2 & per-node 6/8-qubit circuits & matched MLP & $-0.09\%$ / $-0.19\%$ \\
+3 & graph circuit, encoder residual & matched MLP & $-0.31\%$ ($p\leq 6\times10^{-4}$) \\
+8 & graph circuit, forced bottleneck & matched MLP & $-1.8\%$ (0/5 seeds) \\
+9 & noise-aware graph circuits & noise-injected MLPs & $-0.3$ to $-0.5\%$ \\
+13 & graph circuit, CVRP50 / TSP20 & matched MLP & $-0.62\%$ / $-0.14\%$ \\
+22 & \Mnine{} (decoder edge prior) & \MnineC{} & $-0.50\%$ / $-0.75\%$ (run 1 / rerun)$^{\dagger}$ \\
+\bottomrule
+\end{tabular}\\[2pt]
+{\footnotesize $^{\dagger}$0/5 seeds favour \Mnine{} in both runs.}
+\end{table}
+
+\Cref{tab:history} summarises every direct comparison between a quantum layer and its classical counterpart. None
+favours the quantum arm. In tests 3 and 8, the entangled circuit was also significantly worse than its exact
+product-state ablation. Diagnostics from test 8 show that the quantum blocks carry \emph{more} linearly decodable
+information about the node state than the MLPs (ridge $R^2$ 0.43--0.50 versus 0.12--0.38) and show no barren plateau,
+but train less stably: validation volatility is twice and seed spread three times that of the MLP.
+
+\begin{table}[t]
+\centering
+\caption{Test 22 (rerun): CVRP20, 500 test instances, mean gap to HGS (\%) over 5 seeds. Knockout sets the latent
+block's residual to zero; ``prior off'' removes the edge prior; both at test time, greedy decoding.}
+\label{tab:t22}
+\small
+\setlength{\tabcolsep}{4pt}
+\begin{tabular}{lcccccc}
+\toprule
+Arm & Greedy & $\times 8$ & Knockout & Prior off & 16 shots & Device model \\
+\midrule
+\Mzero{} (plain POMO) & 5.154 & 2.179 & -- & -- & -- & -- \\
+\MnineC{} (classical twin) & \textbf{5.021} & \textbf{2.121} & 5.412 & 5.391 & -- & -- \\
+\Mnine{}-lr1 & 5.698 & 2.419 & 5.538 & 5.742 & 5.702 & 5.691 \\
+\Mnine{} & 5.757 & 2.454 & 5.611 & 5.817 & 5.754 & 5.728 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\Cref{tab:t22} gives test 22 in full. \Mnine{} is worse than both \Mzero{} (greedy $-0.62\%$, $\times8$ $-0.28\%$,
+Holm $p<10^{-18}$, 0/5 seeds) and \MnineC{} (greedy $-0.75\%$, $\times8$ $-0.33\%$, $p<10^{-21}$, 0/5 seeds).
+Hypotheses H22a (\Mnine{} beats \Mzero{}) and H22b (\Mnine{} beats \MnineC{}) are not met.
+
+\paragraph{Reliance.} The knockouts separate the two paths. Removing the edge prior from \MnineC{} costs
+$0.37$\pp{}, so the classical twin uses its correlator-like features. Removing it from \Mnine{} costs only $0.06$\pp{},
+and knocking out \Mnine{}'s latent block \emph{improves} the greedy gap from 5.757\% to 5.611\%; in per-seed terms
+the improvement is 0.06, 0.25 and 0.18\pp{} on seeds 0--2. The trained network is therefore better off without
+the circuit's contribution to the embedding. A surrogate experiment confirms that the circuit's input--output map is
+easy to learn classically: an MLP with 1.3k--81k parameters, fitted to the circuit, reproduces its effect on cost to
+within $-0.29$ to $+0.04$\pp{}.
+
+\paragraph{The $30\times$ angle learning rate.} The first run of test 22 omitted the $30\times$ learning rate on circuit
+angles used in all earlier tests, so the angles barely moved. We documented this as a protocol correction (22b) before
+retraining. In run 1 the corrected circuit trained (angle spread $0.10\to0.33$--$0.49$) and improved \Mnine{} from 5.75\%
+to 5.61\%; in the rerun it did not help (5.76\% with, 5.70\% without). This secondary effect did not replicate.
+
+\paragraph{A quantum-inspired classical prior (exploratory).} \MnineC{} beats \Mzero{} by a small, consistent margin
+(greedy $0.085\%$, $p=0.021$; $\times 8$ $0.048\%$, $p=0.0076$; better per-seed mean in 5/5 seeds). This comparison was
+not pre-registered and we report it as exploratory: the edge-prior structure designed for the circuit appears to help
+when the features are produced classically.
+
+\subsection{Noise robustness and hardware}
+\paragraph{Earlier graph circuit on hardware (test 15).} A 42-two-qubit-gate graph circuit, the predecessor of
+\Mnine{}'s layer, was run on \texttt{ibm\_fez} for 15 model--instance pairs. The hardware gap was 6.35\% against 6.47\%
+noiseless, non-inferior within a 0.5\% margin ($p=1.4\times10^{-4}$); the calibrated simulation had predicted 6.29\%.
+Between 92 and 94\% of the ideal circuit signal survived, with correlation 0.99 to the ideal expectations. Our device
+model was fitted to these raw counts.
+
+\paragraph{\Mnine{} under noise (test 22).} Under the device model \Mnine{}'s gap changes by $-0.03\%$, and at 16 shots by
+$-0.004\%$ (\cref{tab:t22}): the norm-matched residual makes yield nearly invariant to circuit noise. The reliance
+results above qualify this: part of the invariance holds because the trained model makes little use of the circuit.
+
+\subsection{Noise-aware training (test 23)}
+
+\begin{table}[t]
+\centering
+\caption{Test 23: models trained on clustered CVRP50 with diffusion noise (\Mnine{}), Gaussian shot noise (\Mnine{}s)
+or no noise (\Mnine{}n), 3 seeds. Gap to HGS (\%), clean and under the \texttt{ibm\_fez} device model, and degradation
+under 16 shots and the device model (percentage points). The rerun used rebuilt code and regenerated datasets.}
+\label{tab:t23}
+\small
+\begin{tabular}{llcccc}
+\toprule
+& & \multicolumn{2}{c}{Clean / device gap} & \multicolumn{2}{c}{Degradation: 16 shots / device} \\
+\cmidrule(lr){3-4}\cmidrule(lr){5-6}
+Arm & Run & CVRP50c & CVRP100c & CVRP50c & CVRP100c \\
+\midrule
+\multirow{2}{*}{\Mnine{} (diffusion)} & 1 & 14.29 / 14.26 & 21.56 / 21.51 & $+0.11$ / $-0.02$ & $+0.52$ / $-0.03$ \\
+ & rerun & 13.32 / 13.42 & 18.85 / 18.91 & $+0.26$ / $+0.09$ & $+0.36$ / $+0.06$ \\
+\multirow{2}{*}{\Mnine{}s (shots)} & 1 & 14.10 / 14.09 & 20.77 / 20.61 & $+0.24$ / $-0.00$ & $+0.52$ / $-0.11$ \\
+ & rerun & 13.76 / 13.72 & 20.65 / 20.59 & $+0.25$ / $-0.02$ & $+0.87$ / $-0.02$ \\
+\multirow{2}{*}{\Mnine{}n (none)} & 1 & 14.21 / 14.28 & 20.95 / 20.95 & $+0.38$ / $+0.07$ & $+0.61$ / $+0.08$ \\
+ & rerun & 13.69 / 13.66 & 20.79 / 20.81 & $+0.14$ / $-0.01$ & $+0.69$ / $+0.03$ \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+An exploratory scan had found that 16-shot degradation grows with instance size and clustering, from $+0.5\%$ at
+$N=20$ to $+2.7\%$ at $N=200$ on clustered instances. Test 23 therefore asked whether diffusion noise-aware training
+pays off on clustered CVRP50 and CVRP100 (\cref{tab:t23}). It was run twice.
+\begin{itemize}
+  \item \textbf{H23a/b} (\Mnine{} degrades less under the device model than \Mnine{}n / \Mnine{}s): not met in either run.
+  Every arm, including the one trained without noise, degrades by at most 0.11\pp{}; differences are below 0.12\pp{}
+  (Holm $p\geq0.37$).
+  \item \textbf{H23c} (\Mnine{} has a better device-model gap than \Mnine{}n): not met in either run. On CVRP100,
+  \Mnine{} was 0.65\% \emph{worse} in run 1 ($p=0.041$, 1/3 seeds) and 1.1\% \emph{better} in the rerun ($p=0.013$,
+  2/3 seeds). The sign flips between runs, so three seeds cannot resolve the effect.
+  \item Exploratory 16-shot signals did not replicate: a 0.27\pp{} reduction on CVRP50 in run 1 ($p=0.001$, 3/3 seeds)
+  vanished in the rerun, while a 0.51\pp{} reduction on CVRP100 against \Mnine{}s appeared only in the rerun.
+\end{itemize}
+The norm-matched residual already bounds the effect of noise on routing; training-time noise is unnecessary for the
+robustness we measure at $N=50$--$100$.
+
+\subsection{Uncertainty-routed test-time compute (test 24)}
+
+\begin{figure}[t]
+\centering
+\begin{tikzpicture}
+\begin{groupplot}[group style={group size=2 by 1, horizontal sep=1.4cm},
+  width=0.47\linewidth, height=5.2cm, xmin=1.8, xmax=4.2, xtick={2,3,4},
+  xlabel={Average passes per instance $B$}, grid=major, grid style={gray!20},
+  tick label style={font=\scriptsize}, label style={font=\small}, title style={font=\small},
+  legend style={font=\scriptsize, at={(-0.15,-0.32)}, anchor=north, draw=none, legend columns=5, /tikz/every even column/.append style={column sep=0.3cm}}, legend cell align=left,
+  every axis plot/.append style={mark size=1.6pt, line width=0.9pt}]
+\nextgroupplot[title={\Mnine{}}, ylabel={Gap to HGS (\%)}, ymin=3.0, ymax=5.6]
+  \addplot[black, mark=*] coordinates {(2,4.424) (3,3.606) (4,3.261)};
+  \addplot[gray, dashed, mark=o] coordinates {(2,4.564) (3,3.785) (4,3.225)};
+  \addplot[blue!70!black, mark=square*] coordinates {(2,5.309) (3,4.860) (4,4.390)};
+  \addplot[orange!85!black, mark=triangle*] coordinates {(2,5.432) (3,5.040) (4,4.605)};
+  \addplot[green!50!black, mark=diamond*] coordinates {(2,5.287) (3,4.821) (4,4.358)};
+\nextgroupplot[title={\Mzero{}}, ymin=2.6, ymax=5.2]
+  \addplot[black, mark=*] coordinates {(2,3.920) (3,3.245) (4,2.906)};
+  \addplot[gray, dashed, mark=o] coordinates {(2,4.041) (3,3.330) (4,2.828)};
+  \addplot[blue!70!black, mark=square*] coordinates {(2,4.710) (3,4.294) (4,3.855)};
+  \addplot[orange!85!black, mark=triangle*] coordinates {(2,4.845) (3,4.496) (4,4.130)};
+  \addplot[green!50!black, mark=diamond*] coordinates {(2,4.707) (3,4.288) (4,3.841)};
+  \legend{Uniform, Oracle (two-level), MVE-guided, POMO-spread-guided, Random}
+\end{groupplot}
+\end{tikzpicture}
+\caption{Test 24: allocating augmentation passes. Non-uniform policies give all 8 passes to the top $(B-1)/7$ of
+instances by their score and one pass to the rest. Uniform allocation beats every uncertainty-guided policy at every
+budget for both models (0/5 seeds favour guidance); POMO spread is worse than random. CVRP20, 500 instances, 5 seeds.}
+\label{fig:t24}
+\end{figure}
+
+Can model uncertainty decide which instances deserve extra inference passes? Test 24 compared uniform allocation of
+augmentation passes with two-level allocations guided by the MVE critic's predicted variance or by the spread of POMO
+rollouts (\cref{fig:t24}). Uniform allocation won at every budget: by 1.0--1.4\% in cost against POMO-spread guidance and
+by 0.9--1.2\% against MVE guidance for \Mnine{}, with similar margins for \Mzero{}; H24a and H24b are not met.
+Guided policies are no better than random two-level allocation, because augmentation gains are diminishing and broadly
+spread across instances. A follow-up pilot on \Mzero{} with 64 inference units per instance found real headroom for
+a per-instance oracle (about $2\times$ compute saving at budgets 4--8 when the allocation is chosen on an independent
+run), but neither a probe policy nor a gradient-boosted predictor on first-pass features recovered it; the learned
+predictor was 0.08--0.18\pp{} worse than uniform.
+
+% ===========================================================================
+\section{Discussion}
+
+\paragraph{Why the quantum layer does not help here.} The classical encoder already captures the neighbourhood
+structure that the circuit encodes. Where the circuit is optional, the network learns to ignore it, and the knockouts
+show it is better off without it. Where the circuit is forced, its trigonometric features train less stably than an
+MLP's. Entanglement adds correlations that local single- and two-qubit readout exposes only in part, and these
+correlations are easy for a small MLP to emulate.
+
+\paragraph{What the design does offer.} An explicit, physically modelled noise channel, and circuits shallow enough to
+run on current hardware without yield loss. That robustness is an architectural property of the norm-matched residual,
+not a quantum effect, and noise-aware training is not needed to obtain it. The correlator-shaped edge prior is a useful
+inductive bias in its own right when computed classically.
+
+\paragraph{Recommendations.} We suggest that studies of hybrid solvers (1)~compare against interface-matched classical
+twins, including noise-injected ones; (2)~ablate entanglement exactly; (3)~check reliance with test-time knockouts;
+(4)~evaluate under device noise fitted to raw hardware counts, and on hardware where possible; and (5)~pre-register and
+report failures. In this project we record two non-replications of secondary findings and one protocol error,
+which a single unregistered run would have reported as results.
+
+\subsection{Limitations}\label{sec:limits}
+Tests 22--24 use a CPU-scale budget with greedy gaps of 5--6\% on CVRP20, well above those of fully trained POMO; the
+conclusions could change at full budget, for which we provide a GPU script but no results. Hardware evidence is small:
+15 model--instance pairs, on the graph circuit that preceded \Mnine{}; a pre-registered \Mnine{} hardware run (test 25) is
+not yet complete. The results of tests 1--21 are restated from the project record after a data loss; their per-seed
+files, apart from the hardware and test-17 files, are not in the repository. The code for tests 22--25 was rebuilt
+from the project record after a second data loss, the rebuilt simulator was verified against Qiskit, and tests 22--24
+were rerun in full: all pre-registered verdicts replicated, while two secondary findings did not. Noise sensitivity at
+$N=200$, where the exploratory scan predicted the largest effects, was not tested under pre-registration.
+
+% ===========================================================================
+\section{Reproducibility}
+Code, pre-registrations, per-seed results, datasets with HGS references, trained models and IBM Quantum scripts are at
+\repourl{}. The main experiments are reproduced by:
+\begin{verbatim}
+python -m pytest -q          # unit tests, incl. exact Qiskit check
+python scripts/run_test22.py train && python scripts/run_test22.py analyze
+python scripts/run_test23.py train && python scripts/run_test23.py analyze
+python scripts/run_test24.py
+python scripts/run_gpu_m9.py                    # full-budget tier (CUDA)
+python scripts/run_ibm_m9.py --backend ibm_fez  # hardware (IBM Quantum account)
+\end{verbatim}
+
+\section*{Acknowledgements}
+We used an AI coding assistant to write and run code, analyse results and draft text. The authors designed the study,
+reviewed all outputs and take full responsibility for the content.
+
+\bibliographystyle{unsrtnat}
+\bibliography{refs}
+
+% ===========================================================================
+\appendix
+\section{Pre-registered hypotheses for tests 22--24}
+\begin{description}
+  \item[H22a] \Mnine{} has lower greedy and $\times8$ cost than \Mzero{} on CVRP20. \emph{Not met.}
+  \item[H22b] \Mnine{} has lower cost than \MnineC{} (quantum benefit). \emph{Not declared.}
+  \item[H22c] (reported) Degradation under 16 shots and the device model; reliance via knockouts.
+  \item[H23a] \Mnine{} degrades less under the device model than \Mnine{}n. \emph{Not met (both runs).}
+  \item[H23b] \Mnine{} degrades less under the device model than \Mnine{}s. \emph{Not met (both runs).}
+  \item[H23c] \Mnine{} has lower device-model cost than \Mnine{}n. \emph{Not met (both runs).}
+  \item[H24a] POMO-spread-guided allocation beats uniform for \Mnine{} at some budget. \emph{Not met.}
+  \item[H24b] MVE-guided allocation beats uniform for \Mnine{} at some budget. \emph{Not met.}
+\end{description}
+
+\section{Configuration of \Mnine{}}
+\begin{tabular}{ll}
+\toprule
+Qubits per node circuit & 8 (node + 7 nearest neighbours) \\
+Depth / coupling map & 3 layers / line, centre qubit in the middle \\
+Two-qubit gates & 42 \\
+Readout & 30 expectations ($Z$, $X$ per qubit; $ZZ$, $XX$ centre--neighbour) \\
+Residual & norm-matched, $\alpha_0=0.35$, $\alpha\in[0.2,1]$, skip dropout 0.1 \\
+Edge prior & on, gated by $1-c^2$ \\
+Training noise & diffusion, $\beta\sim$ log-uniform $[10^{-4},0.35]$ \\
+Advantage & MVE; 8-fold symmetry augmentation \\
+Circuit-angle learning rate & $30\times$ base \\
+CPU tier & $d=64$, 4 heads, FFN 128, batch 32, 50 steps/epoch, 40 epochs \\
+\bottomrule
+\end{tabular}
+
+\end{document}
